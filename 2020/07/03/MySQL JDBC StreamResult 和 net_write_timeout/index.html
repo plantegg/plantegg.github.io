@@ -19,12 +19,12 @@
 
 <script class="next-config" data-name="main" type="application/json">{"hostname":"plantegg.github.io","root":"/","images":"/images","scheme":"Muse","darkmode":false,"version":"8.26.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":false,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"lazyload":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"}}</script><script src="/js/config.js" defer></script>
 
-    <meta name="description" content="MySQL JDBC StreamResult 和 net_write_timeoutMySQL JDBC 拉取数据的三种方式MySQL JDBC 在从 MySQL 拉取数据的时候有三种方式：  简单模式，也就是默认模式，数据都先要从MySQL Server发到client的OS TCP buffer，然后JDBC把 OS buffer读取到JVM内存中，读取到JVM内存的过程中憋着不让clien">
+    <meta name="description" content="MySQL JDBC StreamResult 和 net_write_timeoutMySQL JDBC 拉取数据的三种方式MySQL JDBC 在从 MySQL 拉取数据的时候有三种方式：  简单模式，也就是默认模式，数据先从 MySQL Server 发到 client 的 OS TCP buffer，在 executeQuery() 返回 ResultSet 之前，JDBC 驱动会循环调用">
 <meta property="og:type" content="article">
 <meta property="og:title" content="MySQL JDBC StreamResult 和 net_write_timeout">
 <meta property="og:url" content="https://plantegg.github.io/2020/07/03/MySQL%20JDBC%20StreamResult%20%E5%92%8C%20net_write_timeout/index.html">
 <meta property="og:site_name" content="plantegg">
-<meta property="og:description" content="MySQL JDBC StreamResult 和 net_write_timeoutMySQL JDBC 拉取数据的三种方式MySQL JDBC 在从 MySQL 拉取数据的时候有三种方式：  简单模式，也就是默认模式，数据都先要从MySQL Server发到client的OS TCP buffer，然后JDBC把 OS buffer读取到JVM内存中，读取到JVM内存的过程中憋着不让clien">
+<meta property="og:description" content="MySQL JDBC StreamResult 和 net_write_timeoutMySQL JDBC 拉取数据的三种方式MySQL JDBC 在从 MySQL 拉取数据的时候有三种方式：  简单模式，也就是默认模式，数据先从 MySQL Server 发到 client 的 OS TCP buffer，在 executeQuery() 返回 ResultSet 之前，JDBC 驱动会循环调用">
 <meta property="og:locale" content="zh_CN">
 <meta property="og:image" content="https://plantegg.github.io/images/951413iMgBlog/70.png">
 <meta property="og:image" content="https://plantegg.github.io/images/951413iMgBlog/1f6df479e83fd2c14ecac4ee6be64a29.png">
@@ -42,7 +42,7 @@
 <meta property="og:image" content="https://plantegg.github.io/images/951413iMgBlog/image-20220601143200253.png">
 <meta property="og:image" content="https://plantegg.github.io/images/951413iMgBlog/image-20220601152401387.png">
 <meta property="article:published_time" content="2020-07-03T09:30:03.000Z">
-<meta property="article:modified_time" content="2025-11-16T11:58:49.523Z">
+<meta property="article:modified_time" content="2026-12-03T01:29:05.717Z">
 <meta property="article:author" content="twitter @plantegg">
 <meta property="article:tag" content="JDBC">
 <meta property="article:tag" content="MySQL">
@@ -237,7 +237,7 @@
         <i class="far fa-calendar-check"></i>
       </span>
       <span class="post-meta-item-text">更新于</span>
-      <time title="修改时间：2025-11-16 19:58:49" itemprop="dateModified" datetime="2025-11-16T19:58:49+08:00">2025-11-16</time>
+      <time title="修改时间：2026-12-03 09:29:05" itemprop="dateModified" datetime="2026-12-03T09:29:05+08:00">2026-12-03</time>
     </span>
     <span class="post-meta-item">
       <span class="post-meta-item-icon">
@@ -267,8 +267,8 @@
     
     <div class="post-body" itemprop="articleBody"><h1 id="MySQL-JDBC-StreamResult-和-net-write-timeout"><a href="#MySQL-JDBC-StreamResult-和-net-write-timeout" class="headerlink" title="MySQL JDBC StreamResult 和 net_write_timeout"></a>MySQL JDBC StreamResult 和 net_write_timeout</h1><h2 id="MySQL-JDBC-拉取数据的三种方式"><a href="#MySQL-JDBC-拉取数据的三种方式" class="headerlink" title="MySQL JDBC 拉取数据的三种方式"></a>MySQL JDBC 拉取数据的三种方式</h2><p>MySQL JDBC 在从 MySQL 拉取数据的时候有<a target="_blank" rel="noopener" href="https://segmentfault.com/a/1190000016724645">三种方式</a>：</p>
 <ol>
-<li>简单模式，也就是默认模式，数据都先要从MySQL Server发到client的OS TCP buffer，然后JDBC把 OS buffer读取到JVM内存中，读取到JVM内存的过程中憋着不让client读取，全部读完再通知inputStream.read(). 数据大的话容易导致JVM OOM</li>
-<li><strong>useCursorFetch&#x3D;true</strong>，配合FetchSize，也就是MySQL Server把查到的数据先缓存到本地磁盘，然后按照FetchSize挨个发给client。这需要占用MySQL很高的IOPS（先写磁盘缓存），其次每次Fetch需要一个RTT，效率不高。</li>
+<li>简单模式，也就是默认模式，数据先从 MySQL Server 发到 client 的 OS TCP buffer，在 <code>executeQuery()</code> 返回 <code>ResultSet</code> 之前，JDBC 驱动会循环调用 <code>inputStream.read()</code> 把全部结果集读入 JVM 内存（5.1 为 <code>RowDataStatic</code>，8.0 为 <code>ResultsetRowsStatic</code>），全部读完后 <code>executeQuery()</code> 才返回给业务代码遍历。数据大的话容易导致 JVM OOM。</li>
+<li><strong>useCursorFetch&#x3D;true</strong>，配合 FetchSize（<code>&gt; 0</code>，或配置 <code>defaultFetchSize &gt; 0</code>），开启后驱动会隐式强制 <code>useServerPrepStmts=true</code> 并走二进制协议（<code>COM_STMT_PREPARE</code> &#x2F; <code>COM_STMT_EXECUTE</code> &#x2F; <code>COM_STMT_FETCH</code>）。MySQL Server 会先执行完整查询并将结果集物化到内部临时表（优先存内存：5.7 默认 <code>MEMORY</code> 引擎，受 <code>min(tmp_table_size, max_heap_table_size)</code> 限制且含 <code>TEXT</code>&#x2F;<code>BLOB</code> 会直接落盘；8.0 默认 <code>TempTable</code> 引擎，受 <code>temptable_max_ram</code> &#x2F; <code>temptable_max_mmap</code> 控制，超限后转 InnoDB 磁盘临时表），然后客户端按 FetchSize 分批拉取。大结果集一旦落盘会占用 MySQL 较高的磁盘空间和 IOPS，且首包等待时间长；其次每批 Fetch 需要一次 RTT，整体吞吐不高。</li>
 <li>Stream读取，Stream读取是在执行SQL前设置FetchSize：statement.setFetchSize(Integer.MIN_VALUE)，同时确保游标是只读、向前滚动的（为游标的默认值），MySQL JDBC内置的操作方法是将Statement强制转换为：com.mysql.jdbc.StatementImpl，调用其方法：enableStreamingResults()，这2者达到的效果是一致的，都是启动Stream流方式读取数据。这个时候MySQL不停地发数据，inputStream.read()不停地读取。一般来说发数据更快些，很快client的OS TCP recv buffer就满了，这时MySQL停下来等buffer有空闲就继续发数据。等待过程中如果超过 net_write_timeout MySQL就会报错，中断这次查询。</li>
 </ol>
 <p>从这里的描述来看，数据小的时候第一种方式还能接受，但是数据大了容易OOM，方式三看起来不错，但是要特别注意 net_write_timeout。</p>
@@ -332,7 +332,7 @@
 <p>如下图，MySQL Server监听3017端口，195228号包 客户端发一个SQL 给 MySQL Server，但是似乎这个时候正好网络异常，30秒钟后（从 SQL 请求的前一个 ack 开始算，Server应该一直都没有收到），Server 端触发 net_read_timeout 超时异常（疑问：这里没有 net_read_timeout 描述的读取了一半的现象）</p>
 <p><img src="/images/951413iMgBlog/image-20230209155545142.png" alt="image-20230209155545142"></p>
 <p>解决方案：建议调大 net_read_timeout 以应对可能出现的网络丢包</p>
-<h2 id="net-write-timeout"><a href="#net-write-timeout" class="headerlink" title="net_write_timeout"></a>net_write_timeout</h2><p>show processlist 看到的State的值一直处于**“Sending to client”**，说明SQL这个语句已经执行完毕，而此时由于请求的数据太多，MySQL不停写入net buffer，而net buffer又不停的将数据写入服务端的网络棧，服务器端的网络栈（socket send buffer）被写满了，又没有被客户端读取并消化，这时读数据的流程就被MySQL暂停了。直到客户端完全读取了服务端网络棧的数据，这个状态才会消失。</p>
+<h2 id="net-write-timeout"><a href="#net-write-timeout" class="headerlink" title="net_write_timeout"></a>net_write_timeout</h2><p>show processlist 看到的 State 的值一直处于 <strong>“Sending to client”</strong>（MySQL 5.7.8 之前叫 “Writing to net”），说明 MySQL 正在把查询结果写入网络。注意普通查询在无物化&#x2F;排序时是边扫描边向 net buffer 写数据的，并不是整个 SQL 执行完毕才开始发送；当请求的数据太多，MySQL 不停写入 net buffer，net buffer 又不停写入服务端的网络栈，服务端 socket send buffer 被写满且客户端消费不及时时，写网络流程就会被阻塞，SQL 执行器也会卡在半路暂停。直到客户端把缓冲区数据读走腾出窗口，这个状态才会消失。</p>
 <p>先看下 <a target="_blank" rel="noopener" href="https://dev.mysql.com/doc/refman/5.7/en/server-system-variables.html#sysvar_net_write_timeout"><code>net_write_timeout</code></a>的解释：The number of seconds to wait for a block to be written to a connection before aborting the write. 只针对执行查询中的等待超时，网络不好，tcp buffer满了（应用迟迟不读走数据）等容易导致mysql server端报net_write_timeout错误，指的是mysql server hang在那里长时间无法发送查询结果。</p>
 <table>
 <thead>
@@ -411,7 +411,7 @@
 <p><a target="_blank" rel="noopener" href="https://dev.mysql.com/doc/refman/5.7/en/server-system-variables.html#sysvar_max_allowed_packet"><code>max_allowed_packet</code></a>: 单个SQL或者单条记录的最大大小</p>
 <h2 id="一些其他的-Timeout"><a href="#一些其他的-Timeout" class="headerlink" title="一些其他的 Timeout"></a>一些其他的 Timeout</h2><p>connectTimeout：表示等待和MySQL数据库建立socket链接的超时时间，默认值0，表示不设置超时，单位毫秒，建议30000。 JDBC驱动连接属性</p>
 <p>queryTimeout：超时后jdbc驱动触发新建一个连接来发送一个 kill 给DB</p>
-<p>socketTimeout：JDBC参数，表示客户端发送请求给MySQL数据库后block在read的等待数据的超时时间，linux系统默认的socketTimeout为30分钟，可以不设置。<strong>socketTimeout 超时不会触发发kill，只会断开tcp连接</strong>。</p>
+<p>socketTimeout：JDBC 参数，表示客户端发送请求给 MySQL 数据库后 block 在 read 等待数据的超时时间（单位毫秒），驱动和 OS（<code>SO_TIMEOUT</code>）默认值均为 0（无限阻塞，永不超时），生产环境建议按业务 SLA 显式设置，否则遇网络静默黑洞会一直卡死直到 TCP keepalive 触发。<strong>socketTimeout 超时不会触发发 kill，只会断开 tcp 连接</strong>。</p>
 <p>要特别注意socketTimeout仅仅是指等待socket数据时间，如果在传输数据那么这个值就没有用了。<a target="_blank" rel="noopener" href="https://docs.oracle.com/javase/7/docs/api/java/net/SocketOptions.html#SO_TIMEOUT">socketTimeout通过mysql-connector中的NativeProtocol最终设置在socketOptions上</a></p>
 <p><img src="/images/951413iMgBlog/image-20211024171459127.png" alt="image-20211024171459127"></p>
 <blockquote>
@@ -453,7 +453,7 @@
 <td><code>0</code></td>
 </tr>
 </tbody></table>
-<p><a target="_blank" rel="noopener" href="https://dev.mysql.com/doc/refman/5.7/en/server-system-variables.html#sysvar_wait_timeout"><code>wait_timeout</code></a> The number of seconds the server waits for activity on a noninteractive connection before closing it. MySQL 属性，一般设置tcp keepalive后这个值基本不会超时（这句话存疑 202110）。</p>
+<p><a target="_blank" rel="noopener" href="https://dev.mysql.com/doc/refman/5.7/en/server-system-variables.html#sysvar_wait_timeout"><code>wait_timeout</code></a> The number of seconds the server waits for activity on a noninteractive connection before closing it. MySQL 属性，注意：设置 TCP keepalive <strong>并不会</strong>重置 <code>wait_timeout</code>——TCP keepalive 是内核传输层探活包，不会递交给 mysqld 应用层的 <code>read()</code>，MySQL 判定空闲超时只看应用层是否收到新的协议命令；TCP keepalive 的作用是防中间 NAT&#x2F;防火墙&#x2F;云 ENI conntrack 静默清理空闲连接。</p>
 <p>On thread startup, the session <a target="_blank" rel="noopener" href="https://dev.mysql.com/doc/refman/5.7/en/server-system-variables.html#sysvar_wait_timeout"><code>wait_timeout</code></a> value is initialized from the global <a target="_blank" rel="noopener" href="https://dev.mysql.com/doc/refman/5.7/en/server-system-variables.html#sysvar_wait_timeout"><code>wait_timeout</code></a> value or from the global <a target="_blank" rel="noopener" href="https://dev.mysql.com/doc/refman/5.7/en/server-system-variables.html#sysvar_interactive_timeout"><code>interactive_timeout</code></a> value, depending on the type of client (as defined by the <code>CLIENT_INTERACTIVE</code> connect option to <a target="_blank" rel="noopener" href="https://dev.mysql.com/doc/refman/5.7/en/mysql-real-connect.html"><code>mysql_real_connect()</code></a>). See also <a target="_blank" rel="noopener" href="https://dev.mysql.com/doc/refman/5.7/en/server-system-variables.html#sysvar_interactive_timeout"><code>interactive_timeout</code></a>.</p>
 <table>
 <thead>
@@ -504,7 +504,7 @@
 <p>所以代码的fix方案就是在建连接前就设置好 SocketTimeout。</p>
 <h2 id="一次-PreparedStatement-执行"><a href="#一次-PreparedStatement-执行" class="headerlink" title="一次 PreparedStatement 执行"></a>一次 PreparedStatement 执行</h2><p>useServerPrepStmts&#x3D;true&amp;cachePrepStmts&#x3D;true</p>
 <p>5.0.5版本后的驱动 useServerPrepStmts 默认值是false；<strong>另外跨Statement是没法重用PreparedStatement预编译的</strong>，还需要设置 <a target="_blank" rel="noopener" href="https://stackoverflow.com/questions/32286518/whats-the-difference-between-cacheprepstmts-and-useserverprepstmts-in-mysql-jdb">cachePrepStmts 才可以</a>。</p>
-<p>对于打开预编译的URL（String url &#x3D; “jdbc:mysql:&#x2F;&#x2F;localhost:3306&#x2F;studb?useServerPrepStmts&#x3D;true&amp;cachePrepStmts&#x3D;true”）获取数据库连接之后，本质是获取预编译语句 **pstmt &#x3D; conn.prepareStatement(sql)**时会向MySQL服务端发送一个RPC，发送一个预编译的SQL模板（驱动会拼接MySQL预编译语句prepare s1 from ‘select * from user where id &#x3D; ?’），然后MySQL服务端会编译好收到的SQL模板，再会为此预编译模板语句分配一个 <strong>serverStatementId</strong>发送给JDBC驱动，这样以后PreparedStatement就会持有当前预编译语句的服务端的serverStatementId,并且会把此 PreparedStatement缓存在当前数据库连接中，以后对于相同SQL模板的操作 <strong>pstmt.executeUpdate()</strong>，都用相同的PreparedStatement，执行SQL时只需要发送 <strong>serverStatementId</strong> <strong>和参数</strong>，节省一次SQL编译, 直接执行。并且对于每一个连接(驱动端及MySQL服务端)都有自己的prepare cache,具体的源码实现是在com.mysql.jdbc.ServerPreparedStatement中实现。</p>
+<p>对于打开预编译的URL（String url &#x3D; “jdbc:mysql:&#x2F;&#x2F;localhost:3306&#x2F;studb?useServerPrepStmts&#x3D;true&amp;cachePrepStmts&#x3D;true”）获取数据库连接之后，本质是获取预编译语句 **pstmt &#x3D; conn.prepareStatement(sql)**时会向MySQL服务端发送一个RPC，通过 MySQL 二进制协议命令 <code>COM_STMT_PREPARE</code>（<code>0x16</code>）发送预编译 SQL 模板（不是拼接文本 SQL <code>prepare s1 from &#39;...&#39;</code> 走 <code>COM_QUERY</code>），然后MySQL服务端会编译好收到的SQL模板，再会为此预编译模板语句分配一个 <strong>serverStatementId</strong>发送给JDBC驱动，这样以后PreparedStatement就会持有当前预编译语句的服务端的serverStatementId,并且会把此 PreparedStatement缓存在当前数据库连接中，以后对于相同SQL模板的操作 <strong>pstmt.executeUpdate()</strong>，都用相同的PreparedStatement，执行SQL时通过 <code>COM_STMT_EXECUTE</code>（<code>0x17</code>）只需要发送 <strong>serverStatementId</strong> <strong>和二进制参数</strong>，节省一次SQL编译, 直接执行。并且对于每一个连接(驱动端及MySQL服务端)都有自己的prepare cache,具体的源码实现是在com.mysql.jdbc.ServerPreparedStatement中实现（8.0 为 <code>com.mysql.cj.jdbc.ServerPreparedStatement</code>）。</p>
 <p>根据SQL模板和设置的参数，解析成一条完整的SQL语句，最后根据MySQL协议，序列化成字节流，RPC发送给MySQL服务端</p>
 <figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 解析封装需要发送的SQL语句,序列化成MySQL协议对应的字节流</span></span><br><span class="line"><span class="type">Buffer</span> <span class="variable">sendPacket</span> <span class="operator">=</span> fillSendPacket();</span><br></pre></td></tr></table></figure>
 
