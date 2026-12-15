@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222"><meta name="generator" content="Hexo 8.1.1">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/animate.css@3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"plantegg.github.io","root":"/","images":"/images","scheme":"Muse","darkmode":false,"version":"8.26.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":false,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"lazyload":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="JVM DNS 缓存 TTL 配置避坑指南（实验验证版） 适用范围：所有 Java 业务，尤其在用域名而非 IP 接入下游服务（数据库、Kafka、Redis、HTTP 服务等）的场景。验证环境：OpenJDK 17（Rocky Linux 8.10）；结论同样适用 Java 8&#x2F;11&#x2F;21。验证日期：2026-05-25。  TL;DR（先看这部分）如果你只想拿走一条结论：">
+<meta property="og:type" content="article">
+<meta property="og:title" content="JVM DNS 缓存 TTL 配置避坑指南">
+<meta property="og:url" content="https://plantegg.github.io/2026/05/26/JVM-DNS-cache-TTL-%E9%81%BF%E5%9D%91%E6%8C%87%E5%8D%97/index.html">
+<meta property="og:site_name" content="plantegg">
+<meta property="og:description" content="JVM DNS 缓存 TTL 配置避坑指南（实验验证版） 适用范围：所有 Java 业务，尤其在用域名而非 IP 接入下游服务（数据库、Kafka、Redis、HTTP 服务等）的场景。验证环境：OpenJDK 17（Rocky Linux 8.10）；结论同样适用 Java 8&#x2F;11&#x2F;21。验证日期：2026-05-25。  TL;DR（先看这部分）如果你只想拿走一条结论：">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-05-26T09:30:03.000Z">
+<meta property="article:modified_time" content="2026-12-03T01:29:05.500Z">
+<meta property="article:author" content="twitter @plantegg">
+<meta property="article:tag" content="DNS">
+<meta property="article:tag" content="Java">
+<meta property="article:tag" content="TTL">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://plantegg.github.io/2026/05/26/JVM-DNS-cache-TTL-%E9%81%BF%E5%9D%91%E6%8C%87%E5%8D%97/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://plantegg.github.io/2026/05/26/JVM-DNS-cache-TTL-%E9%81%BF%E5%9D%91%E6%8C%87%E5%8D%97/","path":"2026/05/26/JVM-DNS-cache-TTL-避坑指南/","title":"JVM DNS 缓存 TTL 配置避坑指南"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>JVM DNS 缓存 TTL 配置避坑指南 | plantegg</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdn.jsdelivr.net/npm/animejs@3.2.1/lib/anime.min.js" integrity="sha256-XL2inqUJaslATFnHdJOi9GfQ60on8Wx1C2H8DYiN1xY=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  
+
+
+
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="plantegg" type="application/atom+xml">
+<link rel="alternate" href="/rss.xml" title="plantegg" type="application/rss+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">plantegg</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">java tcp mysql performance network docker Linux</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu"><li class="menu-item menu-item-home"><a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a></li><li class="menu-item menu-item-categories"><a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a></li><li class="menu-item menu-item-archives"><a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a></li>
+  </ul>
+</nav>
+
+
+
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#JVM-DNS-%E7%BC%93%E5%AD%98-TTL-%E9%85%8D%E7%BD%AE%E9%81%BF%E5%9D%91%E6%8C%87%E5%8D%97%EF%BC%88%E5%AE%9E%E9%AA%8C%E9%AA%8C%E8%AF%81%E7%89%88%EF%BC%89"><span class="nav-number">1.</span> <span class="nav-text">JVM DNS 缓存 TTL 配置避坑指南（实验验证版）</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#TL-DR%EF%BC%88%E5%85%88%E7%9C%8B%E8%BF%99%E9%83%A8%E5%88%86%EF%BC%89"><span class="nav-number">1.1.</span> <span class="nav-text">TL;DR（先看这部分）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#1-%E8%83%8C%E6%99%AF%EF%BC%9A%E4%B8%A4%E4%B8%AA%E5%B1%9E%E6%80%A7%E3%80%81%E4%B8%A4%E5%A5%97%E5%AD%98%E5%82%A8%E3%80%81%E4%B8%80%E4%B8%AA%E9%9D%99%E6%80%81%E5%AD%97%E6%AE%B5"><span class="nav-number">1.2.</span> <span class="nav-text">1. 背景：两个属性、两套存储、一个静态字段</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#1-1-%E6%8E%A7%E5%88%B6-JVM-DNS-%E7%BC%93%E5%AD%98-TTL-%E7%9A%84%E4%B8%A4%E4%B8%AA%E5%B1%9E%E6%80%A7"><span class="nav-number">1.2.1.</span> <span class="nav-text">1.1 控制 JVM DNS 缓存 TTL 的两个属性</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#1-2-JDK-%E5%86%85%E9%83%A8%E7%9A%84%E8%AF%BB%E5%8F%96%E9%80%BB%E8%BE%91%EF%BC%88OpenJDK-17-%E6%BA%90%E7%A0%81-sun-net-InetAddressCachePolicy%EF%BC%89"><span class="nav-number">1.2.2.</span> <span class="nav-text">1.2 JDK 内部的读取逻辑（OpenJDK 17 源码 sun.net.InetAddressCachePolicy）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#1-3-%E9%BB%98%E8%AE%A4%E5%80%BC"><span class="nav-number">1.2.3.</span> <span class="nav-text">1.3 默认值</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-%E5%AE%9E%E9%AA%8C%E8%AE%BE%E8%AE%A1"><span class="nav-number">1.3.</span> <span class="nav-text">2. 实验设计</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#2-1-%E5%BE%85%E9%AA%8C%E8%AF%81%E7%9A%84%E6%A0%B8%E5%BF%83%E5%81%87%E8%AE%BE"><span class="nav-number">1.3.1.</span> <span class="nav-text">2.1 待验证的核心假设</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-2-%E6%B5%8B%E9%87%8F%E6%96%B9%E6%B3%95%EF%BC%88%E5%8F%8C%E9%87%8D%E8%AF%81%E6%8D%AE%EF%BC%89"><span class="nav-number">1.3.2.</span> <span class="nav-text">2.2 测量方法（双重证据）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-3-11-%E4%B8%AA%E5%AF%B9%E7%85%A7%E5%9C%BA%E6%99%AF"><span class="nav-number">1.3.3.</span> <span class="nav-text">2.3 11 个对照场景</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#3-%E5%AE%9E%E9%AA%8C%E7%BB%93%E6%9E%9C"><span class="nav-number">1.4.</span> <span class="nav-text">3. 实验结果</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#3-1-%E5%9B%9B%E7%A7%8D%E4%B8%BB%E6%B5%81%E8%AE%BE%E7%BD%AE%E6%96%B9%E5%BC%8F%E7%9A%84%E6%9C%80%E7%BB%88%E5%88%A4%E5%AE%9A"><span class="nav-number">1.4.1.</span> <span class="nav-text">3.1 四种主流设置方式的最终判定</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#4-%E4%B8%BA%E4%BB%80%E4%B9%88-log4j2-%E4%BC%9A%E2%80%9D%E8%A6%86%E7%9B%96%E2%80%9D%E4%BD%A0%E7%9A%84%E8%AE%BE%E7%BD%AE%EF%BC%88%E6%9C%BA%E5%88%B6%E6%BE%84%E6%B8%85%EF%BC%89"><span class="nav-number">1.5.</span> <span class="nav-text">4. 为什么 log4j2 会”覆盖”你的设置（机制澄清）</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#4-1-%E6%8A%A2%E8%B7%91%E8%80%85%E8%BF%9C%E4%B8%8D%E6%AD%A2-log4j2"><span class="nav-number">1.5.1.</span> <span class="nav-text">4.1 抢跑者远不止 log4j2</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#5-%E4%B8%9A%E5%8A%A1%E6%96%B9%E9%81%BF%E5%9D%91%E6%B8%85%E5%8D%95%EF%BC%88%E5%BF%85%E8%AF%BB%EF%BC%89"><span class="nav-number">1.6.</span> <span class="nav-text">5. 业务方避坑清单（必读）</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#5-1-%E5%BF%85%E9%A1%BB%E9%81%BF%E5%85%8D"><span class="nav-number">1.6.1.</span> <span class="nav-text">5.1 必须避免</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#5-2-%E6%8E%A8%E8%8D%90%E5%81%9A%E6%B3%95%EF%BC%88%E4%BB%BB%E9%80%89%E5%85%B6%E4%B8%80%EF%BC%89"><span class="nav-number">1.6.2.</span> <span class="nav-text">5.2 推荐做法（任选其一）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#5-3-%E5%8F%96%E5%80%BC%E5%BB%BA%E8%AE%AE"><span class="nav-number">1.6.3.</span> <span class="nav-text">5.3 取值建议</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#6-%E9%AA%8C%E8%AF%81%E4%B8%8E%E8%AF%8A%E6%96%AD"><span class="nav-number">1.7.</span> <span class="nav-text">6. 验证与诊断</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#6-1-%E4%B8%80%E8%A1%8C%E5%91%BD%E4%BB%A4%E9%AA%8C%E8%AF%81-TTL-%E6%98%AF%E5%90%A6%E7%94%9F%E6%95%88"><span class="nav-number">1.7.1.</span> <span class="nav-text">6.1 一行命令验证 TTL 是否生效</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#6-2-%E5%AE%9A%E4%BD%8D%E6%98%AF%E8%B0%81%E5%9C%A8%E6%8A%A2%E8%B7%91%EF%BC%88%E6%B7%B1%E5%BA%A6%E6%8E%92%E6%9F%A5%EF%BC%89"><span class="nav-number">1.7.2.</span> <span class="nav-text">6.2 定位是谁在抢跑（深度排查）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#6-3-%E7%94%A8-tcpdump-%E9%AA%8C%E8%AF%81%E4%B8%9A%E5%8A%A1%E8%BF%90%E8%A1%8C%E6%9C%9F%E7%9A%84-DNS-%E6%9F%A5%E8%AF%A2%E9%A2%91%E6%AC%A1"><span class="nav-number">1.7.3.</span> <span class="nav-text">6.3 用 tcpdump 验证业务运行期的 DNS 查询频次</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#7-%E9%99%84%E5%BD%95"><span class="nav-number">1.8.</span> <span class="nav-text">7. 附录</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#7-1-%E5%AE%9E%E9%AA%8C%E8%84%9A%E6%9C%AC%E4%B8%8E%E5%8E%9F%E5%A7%8B%E6%97%A5%E5%BF%97"><span class="nav-number">1.8.1.</span> <span class="nav-text">7.1 实验脚本与原始日志</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#7-2-%E5%8E%86%E5%8F%B2%E8%83%8C%E6%99%AF%EF%BC%9A%E4%B8%BA%E4%BB%80%E4%B9%88-JVM-%E6%9C%89%E2%80%9D%E4%B8%A4%E4%B8%AA%E5%90%8D%E5%AD%97%E2%80%9D"><span class="nav-number">1.8.2.</span> <span class="nav-text">7.2 历史背景：为什么 JVM 有”两个名字”</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#7-3-%E7%9B%B8%E5%85%B3%E8%B5%84%E6%BA%90"><span class="nav-number">1.8.3.</span> <span class="nav-text">7.3 相关资源</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#7-4-%E9%AA%8C%E8%AF%81%E7%8E%AF%E5%A2%83"><span class="nav-number">1.8.4.</span> <span class="nav-text">7.4 验证环境</span></a></li></ol></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+  <p class="site-author-name" itemprop="name">twitter @plantegg</p>
+  <div class="site-description" itemprop="description">java mysql tcp performance network docker Linux</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">215</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">20</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">334</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author animated">
+      <span class="links-of-author-item">
+        <a href="/atom.xml" title="RSS → &#x2F;atom.xml" rel="noopener me"><i class="fa fa-rss fa-fw"></i>RSS</a>
+      </span>
+  </div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://plantegg.github.io/2026/05/26/JVM-DNS-cache-TTL-%E9%81%BF%E5%9D%91%E6%8C%87%E5%8D%97/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.gif">
+      <meta itemprop="name" content="twitter @plantegg">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="plantegg">
+      <meta itemprop="description" content="java mysql tcp performance network docker Linux">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="JVM DNS 缓存 TTL 配置避坑指南 | plantegg">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          JVM DNS 缓存 TTL 配置避坑指南
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-05-26 17:30:03" itemprop="dateCreated datePublished" datetime="2026-05-26T17:30:03+08:00">2026-05-26</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-12-03 09:29:05" itemprop="dateModified" datetime="2026-12-03T09:29:05+08:00">2026-12-03</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/DNS/" itemprop="url" rel="index"><span itemprop="name">DNS</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="JVM-DNS-缓存-TTL-配置避坑指南（实验验证版）"><a href="#JVM-DNS-缓存-TTL-配置避坑指南（实验验证版）" class="headerlink" title="JVM DNS 缓存 TTL 配置避坑指南（实验验证版）"></a>JVM DNS 缓存 TTL 配置避坑指南（实验验证版）</h1><blockquote>
+<p>适用范围：所有 Java 业务，尤其在用域名而非 IP 接入下游服务（数据库、Kafka、Redis、HTTP 服务等）的场景。<br>验证环境：OpenJDK 17（Rocky Linux 8.10）；结论同样适用 Java 8&#x2F;11&#x2F;21。<br>验证日期：2026-05-25。</p>
+</blockquote>
+<h2 id="TL-DR（先看这部分）"><a href="#TL-DR（先看这部分）" class="headerlink" title="TL;DR（先看这部分）"></a>TL;DR（先看这部分）</h2><p>如果你只想拿走一条结论：</p>
+<blockquote>
+<p><strong><code>-Dnetworkaddress.cache.ttl=N</code> 是错的，不会生效</strong>。</p>
+<p>想用 JVM 启动参数控制 DNS 缓存 TTL，<strong>只有 <code>-Dsun.net.inetaddr.ttl=N</code> 这一种正确写法</strong>。</p>
+</blockquote>
+<p>如果还能拿走第二条：</p>
+<blockquote>
+<p><strong>代码里 <code>Security.setProperty(&quot;networkaddress.cache.ttl&quot;, &quot;N&quot;)</code> 极易被 log4j2、Spring、Kafka client 等抢跑而失效</strong>。生产配置不要依赖这种方式。</p>
+</blockquote>
+<p>如果还能拿走第三条：</p>
+<blockquote>
+<p><strong>推荐配置（任选其一，不用全选）</strong>：</p>
+<ol>
+<li>启动参数：<code>-Dsun.net.inetaddr.ttl=30 -Dsun.net.inetaddr.negative.ttl=10</code></li>
+<li>或修改 <code>$JAVA_HOME/conf/security/java.security</code> 里 <code>networkaddress.cache.ttl=30</code>、<code>networkaddress.cache.negative.ttl=10</code></li>
+</ol>
+</blockquote>
+<p>下面是 11 组对照实验的证据。</p>
+<hr>
+<h2 id="1-背景：两个属性、两套存储、一个静态字段"><a href="#1-背景：两个属性、两套存储、一个静态字段" class="headerlink" title="1. 背景：两个属性、两套存储、一个静态字段"></a>1. 背景：两个属性、两套存储、一个静态字段</h2><h3 id="1-1-控制-JVM-DNS-缓存-TTL-的两个属性"><a href="#1-1-控制-JVM-DNS-缓存-TTL-的两个属性" class="headerlink" title="1.1 控制 JVM DNS 缓存 TTL 的两个属性"></a>1.1 控制 JVM DNS 缓存 TTL 的两个属性</h3><table>
+<thead>
+<tr>
+<th>属性名</th>
+<th>类别</th>
+<th>设置途径</th>
+<th>备注</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>networkaddress.cache.ttl</code></td>
+<td><strong>Security</strong> property</td>
+<td>代码 <code>Security.setProperty(...)</code>；<code>$JAVA_HOME/conf/security/java.security</code> 文件</td>
+<td>Java 1.4+ 官方正名</td>
+</tr>
+<tr>
+<td><code>sun.net.inetaddr.ttl</code></td>
+<td><strong>System</strong> property</td>
+<td>代码 <code>System.setProperty(...)</code>；JVM 启动参数 <code>-D</code></td>
+<td>Sun 私有的旧名，作为 fallback 保留</td>
+</tr>
+</tbody></table>
+<p>负向缓存对应 <code>networkaddress.cache.negative.ttl</code> &#x2F; <code>sun.net.inetaddr.negative.ttl</code>。</p>
+<h3 id="1-2-JDK-内部的读取逻辑（OpenJDK-17-源码-sun-net-InetAddressCachePolicy）"><a href="#1-2-JDK-内部的读取逻辑（OpenJDK-17-源码-sun-net-InetAddressCachePolicy）" class="headerlink" title="1.2 JDK 内部的读取逻辑（OpenJDK 17 源码 sun.net.InetAddressCachePolicy）"></a>1.2 JDK 内部的读取逻辑（OpenJDK 17 源码 <code>sun.net.InetAddressCachePolicy</code>）</h3><figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">public</span> <span class="keyword">final</span> <span class="keyword">class</span> <span class="title class_">InetAddressCachePolicy</span> &#123;</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">static</span> <span class="keyword">volatile</span> <span class="type">int</span> cachePolicy;          <span class="comment">// ← 真正起作用的值</span></span><br><span class="line">    </span><br><span class="line">    <span class="keyword">static</span> &#123;                                          <span class="comment">// ← 类首次加载时执行 1 次，之后再不读取</span></span><br><span class="line">        <span class="type">Integer</span> <span class="variable">tmp</span> <span class="operator">=</span> AccessController.doPrivileged(...) &#123;</span><br><span class="line">            <span class="comment">// 1) 优先读 Security.getProperty(&quot;networkaddress.cache.ttl&quot;)</span></span><br><span class="line">            <span class="comment">// 2) fallback 读 System.getProperty(&quot;sun.net.inetaddr.ttl&quot;)</span></span><br><span class="line">        &#125;;</span><br><span class="line">        cachePolicy = (tmp != <span class="literal">null</span>) ? tmp </span><br><span class="line">                                    : (hasSecurityManager ? FOREVER : <span class="number">30</span>);  <span class="comment">// 默认 30s</span></span><br><span class="line">    &#125;</span><br><span class="line">    </span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">static</span> <span class="type">int</span> <span class="title function_">get</span><span class="params">()</span> &#123; <span class="keyword">return</span> cachePolicy; &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>三个关键事实：</p>
+<ol>
+<li><strong>静态块只跑一次</strong>（class load 时），之后不再读 Security&#x2F;System property。</li>
+<li>所以业务代码里再调 <code>Security.setProperty(...)</code> 改 TTL，<strong>InetAddressCachePolicy 不会回头读</strong>——值已经被冻在 <code>cachePolicy</code> 字段里了。</li>
+<li><strong>JVM 内部 System Properties 与 Security Properties 是两套独立存储</strong>：<ul>
+<li><code>-Dnetworkaddress.cache.ttl=N</code> 写进的是 System Properties</li>
+<li>但 InetAddressCachePolicy 第一步走 <code>Security.getProperty(...)</code>，根本不读 System Properties</li>
+<li>所以这种写法虽然不报错，但完全没有效果</li>
+</ul>
+</li>
+</ol>
+<h3 id="1-3-默认值"><a href="#1-3-默认值" class="headerlink" title="1.3 默认值"></a>1.3 默认值</h3><ul>
+<li>无 SecurityManager（绝大多数现代生产场景）：<strong>正向 30 秒，负向 10 秒</strong></li>
+<li>有 SecurityManager（极少见）：正向 forever（永久），负向 10 秒</li>
+</ul>
+<hr>
+<h2 id="2-实验设计"><a href="#2-实验设计" class="headerlink" title="2. 实验设计"></a>2. 实验设计</h2><h3 id="2-1-待验证的核心假设"><a href="#2-1-待验证的核心假设" class="headerlink" title="2.1 待验证的核心假设"></a>2.1 待验证的核心假设</h3><p>任何在你 <code>Security.setProperty(...)</code> 之前调用 <code>InetAddress.getXxxByName()</code> &#x2F; <code>getLocalHost()</code> 的代码，都会触发 <code>InetAddressCachePolicy</code> 类首次加载，使 cachePolicy 字段被冻结到 JVM 默认值。其中<strong>最常见的抢跑者就是 log4j2 的 <code>LogManager.getLogger(...)</code></strong>——尤其是写在 static final 字段里的那种。</p>
+<h3 id="2-2-测量方法（双重证据）"><a href="#2-2-测量方法（双重证据）" class="headerlink" title="2.2 测量方法（双重证据）"></a>2.2 测量方法（双重证据）</h3><ul>
+<li><strong>直接证据</strong>：反射读取 <code>sun.net.InetAddressCachePolicy.get()</code> 拿到 effective 值</li>
+<li><strong>间接证据</strong>：<code>tcpdump</code> 抓 <code>udp dst port 53</code> 包，统计 20 秒内对目标域名的实际 DNS 查询次数<ul>
+<li>若 TTL&#x3D;2 生效：约 20+ 次（每秒一查，缓存基本不命中）</li>
+<li>若 TTL 失效（默认 30s）：约 4~6 次（启动 overhead + 全程命中缓存）</li>
+<li>差异 4~6 倍，结论稳定</li>
+</ul>
+</li>
+</ul>
+<h3 id="2-3-11-个对照场景"><a href="#2-3-11-个对照场景" class="headerlink" title="2.3 11 个对照场景"></a>2.3 11 个对照场景</h3><table>
+<thead>
+<tr>
+<th>#</th>
+<th>TTL 设置方式</th>
+<th>log4j Logger 时机</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>S1</td>
+<td><code>-Dnetworkaddress.cache.ttl=2</code></td>
+<td>不引入 log4j（基线）</td>
+</tr>
+<tr>
+<td>S2</td>
+<td>代码 <code>Security.setProperty</code>（main 首行）</td>
+<td>不引入 log4j（基线）</td>
+</tr>
+<tr>
+<td>S3</td>
+<td>代码 setProperty（main 首行）</td>
+<td>setProperty 之后再 <code>LogManager.getLogger</code></td>
+</tr>
+<tr>
+<td>S4</td>
+<td>代码 setProperty</td>
+<td>static final Logger 字段（类加载即触发，<strong>生产里最常见的写法</strong>）</td>
+</tr>
+<tr>
+<td>S5</td>
+<td>代码 setProperty</td>
+<td>main 中先 <code>LogManager.getLogger</code> 后 <code>setProperty</code>（手写错顺序）</td>
+</tr>
+<tr>
+<td>S6</td>
+<td><code>-Dnetworkaddress.cache.ttl=2</code></td>
+<td>static final Logger 字段</td>
+</tr>
+<tr>
+<td>S7</td>
+<td><code>-Dsun.net.inetaddr.ttl=2</code></td>
+<td>不引入 log4j</td>
+</tr>
+<tr>
+<td>S8</td>
+<td><code>-Dsun.net.inetaddr.ttl=2</code></td>
+<td>static final Logger 字段（验证 -D 能否兜底）</td>
+</tr>
+<tr>
+<td>S9</td>
+<td><code>-Dsun.net.inetaddr.ttl=2</code></td>
+<td>main 中先 getLogger 后 setProperty</td>
+</tr>
+<tr>
+<td>S10</td>
+<td>java.security 文件 <code>networkaddress.cache.ttl=2</code></td>
+<td>不引入 log4j</td>
+</tr>
+<tr>
+<td>S11</td>
+<td>java.security 文件 <code>networkaddress.cache.ttl=2</code></td>
+<td>static final Logger 字段（验证文件能否兜底）</td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="3-实验结果"><a href="#3-实验结果" class="headerlink" title="3. 实验结果"></a>3. 实验结果</h2><table>
+<thead>
+<tr>
+<th>#</th>
+<th>TTL 设置方式</th>
+<th>log4j Logger 时机</th>
+<th>DNS 查询数</th>
+<th>cachePolicy</th>
+<th>TTL 生效</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>S1</td>
+<td><code>-Dnetworkaddress.cache.ttl=2</code></td>
+<td>无</td>
+<td>6</td>
+<td><strong>30</strong></td>
+<td>❌</td>
+</tr>
+<tr>
+<td>S2</td>
+<td>代码 <code>Security.setProperty</code></td>
+<td>无</td>
+<td>26</td>
+<td>2</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>S3</td>
+<td>代码 setProperty</td>
+<td>setProperty 后 getLogger</td>
+<td>26</td>
+<td>2</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>S4</td>
+<td>代码 setProperty</td>
+<td>static final 字段</td>
+<td>4</td>
+<td><strong>30</strong></td>
+<td>❌</td>
+</tr>
+<tr>
+<td>S5</td>
+<td>代码 setProperty</td>
+<td>main 中 getLogger 先于 setProperty</td>
+<td>4</td>
+<td><strong>30</strong></td>
+<td>❌</td>
+</tr>
+<tr>
+<td>S6</td>
+<td><code>-Dnetworkaddress.cache.ttl=2</code></td>
+<td>static final 字段</td>
+<td>6</td>
+<td><strong>30</strong></td>
+<td>❌</td>
+</tr>
+<tr>
+<td>S7</td>
+<td><code>-Dsun.net.inetaddr.ttl=2</code></td>
+<td>无</td>
+<td>26</td>
+<td>2</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>S8</td>
+<td><code>-Dsun.net.inetaddr.ttl=2</code></td>
+<td>static final 字段</td>
+<td>26</td>
+<td>2</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>S9</td>
+<td><code>-Dsun.net.inetaddr.ttl=2</code></td>
+<td>main 中 getLogger 先</td>
+<td>24</td>
+<td>2</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>S10</td>
+<td>java.security 文件</td>
+<td>无</td>
+<td>26</td>
+<td>2</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>S11</td>
+<td>java.security 文件</td>
+<td>static final 字段</td>
+<td>26</td>
+<td>2</td>
+<td>✅</td>
+</tr>
+</tbody></table>
+<blockquote>
+<p>TTL&#x3D;2，每秒解析一次共 20 次。生效时 cachePolicy&#x3D;2、DNS 查询数 ≈ 20+；失效时 cachePolicy&#x3D;30、查询数 ≈ 4<del>6（这 4</del>6 次是 JVM 启动期 hostname&#x2F;reverse-lookup 等开销，业务期完全命中缓存）。</p>
+</blockquote>
+<h3 id="3-1-四种主流设置方式的最终判定"><a href="#3-1-四种主流设置方式的最终判定" class="headerlink" title="3.1 四种主流设置方式的最终判定"></a>3.1 四种主流设置方式的最终判定</h3><table>
+<thead>
+<tr>
+<th>设置方式</th>
+<th>验证场景</th>
+<th>判定</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>-Dnetworkaddress.cache.ttl=N</code></td>
+<td>S1, S6</td>
+<td>❌ <strong>完全无效</strong>（写错 property store）</td>
+</tr>
+<tr>
+<td>代码 <code>Security.setProperty(...)</code></td>
+<td>S2, S3 &#x2F; S4, S5</td>
+<td>⚠️ <strong>理论可行，实际极易被抢跑</strong></td>
+</tr>
+<tr>
+<td><code>-Dsun.net.inetaddr.ttl=N</code></td>
+<td>S7, S8, S9</td>
+<td>✅ <strong>稳定生效，能兜底任意代码顺序</strong></td>
+</tr>
+<tr>
+<td><code>java.security</code> 文件 <code>networkaddress.cache.ttl=N</code></td>
+<td>S10, S11</td>
+<td>✅ <strong>稳定生效，能兜底任意代码顺序</strong></td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="4-为什么-log4j2-会”覆盖”你的设置（机制澄清）"><a href="#4-为什么-log4j2-会”覆盖”你的设置（机制澄清）" class="headerlink" title="4. 为什么 log4j2 会”覆盖”你的设置（机制澄清）"></a>4. 为什么 log4j2 会”覆盖”你的设置（机制澄清）</h2><p>严格说<strong>不是覆盖，是读取时机错过</strong>。</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line">时间轴（坏写法 S4）：</span><br><span class="line"></span><br><span class="line">t0   类加载 MyClass（业务的 main 类）</span><br><span class="line">t0a  → static final Logger LOG = LogManager.getLogger(MyClass.class);   ← 类加载阶段</span><br><span class="line">t0b   → log4j2 LoggerContext init</span><br><span class="line">t0c    → 解析配置 / 注册 ServiceLoader / hostname lookup</span><br><span class="line">t0d     → 第一次调到 InetAddress.getXxxByName()</span><br><span class="line">t0e      → 触发 InetAddressCachePolicy.&lt;clinit&gt;</span><br><span class="line">t0f       → Security.getProperty(&quot;networkaddress.cache.ttl&quot;) = null</span><br><span class="line">t0g       → System.getProperty(&quot;sun.net.inetaddr.ttl&quot;)     = null</span><br><span class="line">t0h       → 用默认值 30，写入 cachePolicy 字段，**永久冻结**</span><br><span class="line"></span><br><span class="line">t1   main() 进入</span><br><span class="line">t1a  Security.setProperty(&quot;networkaddress.cache.ttl&quot;, &quot;5&quot;);</span><br><span class="line">     ↑ 写进了 Security Properties Map，但 cachePolicy 字段不再被读</span><br><span class="line">t1b  之后所有 InetAddress 操作 → InetAddressCachePolicy.get() → 30</span><br></pre></td></tr></table></figure>
+
+<h3 id="4-1-抢跑者远不止-log4j2"><a href="#4-1-抢跑者远不止-log4j2" class="headerlink" title="4.1 抢跑者远不止 log4j2"></a>4.1 抢跑者远不止 log4j2</h3><p>任何在 <code>Security.setProperty</code> 之前触发 <code>InetAddress.getXxxByName/getLocalHost</code> 的代码，都会冻结 cachePolicy。常见的有：</p>
+<table>
+<thead>
+<tr>
+<th>抢跑者</th>
+<th>触发路径</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>log4j2 &#x2F; logback</td>
+<td><code>LogManager.getLogger()</code> 初始化 LoggerContext，配置里 <code>${hostName}</code>&#x2F;<code>%H</code> 或某些默认 Lookup 触发</td>
+</tr>
+<tr>
+<td>java.util.logging (JUL)</td>
+<td>LogRecord 默认携带 hostname</td>
+</tr>
+<tr>
+<td>Spring Boot</td>
+<td>启动 banner、Actuator、<code>InetUtils</code> 自动选 IP</td>
+</tr>
+<tr>
+<td>Tomcat &#x2F; Jetty &#x2F; Netty</td>
+<td><code>bind()</code> 时解析监听地址；Netty 还会初始化 DNS resolver</td>
+</tr>
+<tr>
+<td>Kafka client</td>
+<td><code>KafkaProducer/Consumer</code> 构造时 <code>ClientUtils.parseAndValidateAddresses</code> 解析 bootstrap 域名</td>
+</tr>
+<tr>
+<td>HikariCP &#x2F; Druid 等连接池</td>
+<td>初始化时连第一个 DB 实例（解析 JDBC URL host）</td>
+</tr>
+<tr>
+<td>JMX &#x2F; RuntimeMXBean</td>
+<td><code>getRuntimeMXBean().getName()</code> 拼 <code>pid@hostname</code>，触发 reverse lookup</td>
+</tr>
+<tr>
+<td>Micrometer &#x2F; Prometheus</td>
+<td>注册 metrics 时打 hostname tag</td>
+</tr>
+<tr>
+<td>Apache HttpClient &#x2F; OkHttp</td>
+<td>client 构造时可能预解析</td>
+</tr>
+<tr>
+<td><strong>Java agent (<code>-javaagent</code>)</strong></td>
+<td><strong>APM agent (Skywalking、Pinpoint、NewRelic、DataDog) 在 <code>premain()</code> 阶段就跑，早于 main，常自报 hostname</strong>——这条最阴险，业务代码完全没写错，agent 默默把你的 setProperty 干掉了</td>
+</tr>
+</tbody></table>
+<p>只要这个清单里<strong>任意一项</strong>先于业务代码 <code>Security.setProperty</code>，TTL 就被冻在默认值。</p>
+<hr>
+<h2 id="5-业务方避坑清单（必读）"><a href="#5-业务方避坑清单（必读）" class="headerlink" title="5. 业务方避坑清单（必读）"></a>5. 业务方避坑清单（必读）</h2><h3 id="5-1-必须避免"><a href="#5-1-必须避免" class="headerlink" title="5.1 必须避免"></a>5.1 必须避免</h3><table>
+<thead>
+<tr>
+<th>❌ 错误写法</th>
+<th>错误原因</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>-Dnetworkaddress.cache.ttl=30</code></td>
+<td>写进了 System Properties，但 InetAddressCachePolicy 只从 Security Properties 读这个名字。完全无效。</td>
+</tr>
+<tr>
+<td><code>Security.setProperty(...)</code> 写在 <code>static {}</code> 块或字段初始化里</td>
+<td>与其他 static 初始化的执行顺序不可控，几乎注定被 log4j 抢跑</td>
+</tr>
+<tr>
+<td>把 setProperty 放在某个工具类的 init 方法里、依赖被调用一次</td>
+<td>同上，时机不可控</td>
+</tr>
+<tr>
+<td>只设正向、不设负向</td>
+<td>默认负向 10 秒（部分 Linux 发行版打包甚至改过这个值）；DNS 失败的负向缓存仍然影响故障切换</td>
+</tr>
+</tbody></table>
+<h3 id="5-2-推荐做法（任选其一）"><a href="#5-2-推荐做法（任选其一）" class="headerlink" title="5.2 推荐做法（任选其一）"></a>5.2 推荐做法（任选其一）</h3><p><strong>方案 A：JVM 启动参数（最方便、最不容易出错）</strong></p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">java -Dsun.net.inetaddr.ttl=30 \</span><br><span class="line">     -Dsun.net.inetaddr.negative.ttl=10 \</span><br><span class="line">     -jar app.jar</span><br></pre></td></tr></table></figure>
+
+<p>适用场景：业务团队普遍写 java.security 文件不方便，或者运维平台&#x2F;发布系统能统一注入 JVM 参数。</p>
+<p><strong>方案 B：修改 java.security 配置文件（系统级、所有 Java 进程统一生效）</strong></p>
+<p>编辑 <code>$JAVA_HOME/conf/security/java.security</code>（Java 8 是 <code>$JAVA_HOME/jre/lib/security/java.security</code>）：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">networkaddress.cache.ttl=30</span><br><span class="line">networkaddress.cache.negative.ttl=10</span><br></pre></td></tr></table></figure>
+
+<p>注意：</p>
+<ul>
+<li>该文件可能本来就有这两行，要么注释掉、要么是默认值。<strong>不要新增重复行</strong>。</li>
+<li>修改后所有运行该 JDK 的进程都会生效，<strong>改之前确认无副作用</strong>。</li>
+<li>RPM 装的 JDK 在升级时会用包里的版本覆盖该文件，<strong>升级流程要带回这个修改</strong>。</li>
+<li>实测发现 RHEL&#x2F;Rocky 默认就有 <code>networkaddress.cache.negative.ttl=10</code> 这行（不是 JDK 默认 0），删它会改变行为。</li>
+</ul>
+<p><strong>方案 C：代码内 <code>Security.setProperty(...)</code> —— 不推荐</strong></p>
+<p>如果实在因为某些原因要用代码方式设置：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">public</span> <span class="keyword">static</span> <span class="keyword">void</span> <span class="title function_">main</span><span class="params">(String[] args)</span> &#123;</span><br><span class="line">    <span class="comment">// 必须是 main 第一行（甚至要早于该类的 static field 初始化，但 static field 在 main 之前已执行）</span></span><br><span class="line">    Security.setProperty(<span class="string">&quot;networkaddress.cache.ttl&quot;</span>, <span class="string">&quot;30&quot;</span>);</span><br><span class="line">    Security.setProperty(<span class="string">&quot;networkaddress.cache.negative.ttl&quot;</span>, <span class="string">&quot;10&quot;</span>);</span><br><span class="line">    <span class="comment">// ……</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>且必须确保这个 main 类<strong>不持有任何 static final Logger 字段</strong>——否则 log4j 在类加载期就跑完了。</p>
+<p>但即便这样，<strong>仍然防不住 -javaagent 在 premain 阶段抢跑</strong>。所以代码方式只在简单场景下能用，在带 APM agent 的环境里基本必败。</p>
+<h3 id="5-3-取值建议"><a href="#5-3-取值建议" class="headerlink" title="5.3 取值建议"></a>5.3 取值建议</h3><table>
+<thead>
+<tr>
+<th>场景</th>
+<th>正向 TTL</th>
+<th>负向 TTL</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>一般业务</td>
+<td><strong>30 秒</strong></td>
+<td><strong>10 秒</strong></td>
+</tr>
+<tr>
+<td>频繁 DNS 切换&#x2F;扩缩容</td>
+<td>10 ~ 30 秒</td>
+<td>5 ~ 10 秒</td>
+</tr>
+<tr>
+<td>DNS 极少变更、追求性能</td>
+<td>60 ~ 300 秒</td>
+<td>30 秒</td>
+</tr>
+<tr>
+<td><strong>永远不要</strong></td>
+<td><code>-1</code>（永久缓存）—— 这是带 SecurityManager 时的默认值，DNS 一变就再也感知不到</td>
+<td><code>0</code> 也要慎用——DNS 失败时会变成每次解析打 DNS server，可能造成查询风暴</td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="6-验证与诊断"><a href="#6-验证与诊断" class="headerlink" title="6. 验证与诊断"></a>6. 验证与诊断</h2><h3 id="6-1-一行命令验证-TTL-是否生效"><a href="#6-1-一行命令验证-TTL-是否生效" class="headerlink" title="6.1 一行命令验证 TTL 是否生效"></a>6.1 一行命令验证 TTL 是否生效</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 替换 -Dsun.net.inetaddr.ttl=2 为你实际的写法，看打印是不是 2</span></span><br><span class="line">java -Dsun.net.inetaddr.ttl=2 \</span><br><span class="line">     --add-opens java.base/sun.net=ALL-UNNAMED \</span><br><span class="line">     -e <span class="string">&#x27;System.out.println(((Integer)Class.forName(&quot;sun.net.InetAddressCachePolicy&quot;).getMethod(&quot;get&quot;).invoke(null)));&#x27;</span> \</span><br><span class="line">     2&gt;/dev/null</span><br></pre></td></tr></table></figure>
+
+<p>或者写一个最简验证类：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">TtlCheck</span> &#123;</span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">static</span> <span class="keyword">void</span> <span class="title function_">main</span><span class="params">(String[] args)</span> <span class="keyword">throws</span> Exception &#123;</span><br><span class="line">        java.lang.reflect.<span class="type">Method</span> <span class="variable">m</span> <span class="operator">=</span> Class.forName(<span class="string">&quot;sun.net.InetAddressCachePolicy&quot;</span>)</span><br><span class="line">                                          .getMethod(<span class="string">&quot;get&quot;</span>);</span><br><span class="line">        m.setAccessible(<span class="literal">true</span>);</span><br><span class="line">        System.out.println(<span class="string">&quot;Effective TTL = &quot;</span> + m.invoke(<span class="literal">null</span>) + <span class="string">&quot; seconds&quot;</span>);</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>运行：<code>java --add-opens java.base/sun.net=ALL-UNNAMED TtlCheck</code></p>
+<p>期望输出：<code>Effective TTL = 30 seconds</code>（或你设置的值）；如果是其他奇怪值就有问题。</p>
+<h3 id="6-2-定位是谁在抢跑（深度排查）"><a href="#6-2-定位是谁在抢跑（深度排查）" class="headerlink" title="6.2 定位是谁在抢跑（深度排查）"></a>6.2 定位是谁在抢跑（深度排查）</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">java -Xlog:class+init=info ...your-app... 2&gt;&amp;1 | grep -E <span class="string">&#x27;InetAddressCachePolicy|InetAddress\$&#x27;</span></span><br></pre></td></tr></table></figure>
+
+<p>能看到 <code>InetAddressCachePolicy</code> 在哪个时点、被哪个类引用首次初始化。结合 <code>-XX:+TraceClassLoading</code> 或在该类静态块挂断点能看到完整调用栈。</p>
+<h3 id="6-3-用-tcpdump-验证业务运行期的-DNS-查询频次"><a href="#6-3-用-tcpdump-验证业务运行期的-DNS-查询频次" class="headerlink" title="6.3 用 tcpdump 验证业务运行期的 DNS 查询频次"></a>6.3 用 tcpdump 验证业务运行期的 DNS 查询频次</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 在业务实例上抓 30 秒</span></span><br><span class="line"><span class="built_in">sudo</span> tcpdump -i any -nn <span class="string">&#x27;udp port 53&#x27;</span> -w /tmp/dns.pcap &amp;</span><br><span class="line"><span class="built_in">sleep</span> 30 ; <span class="built_in">sudo</span> killall tcpdump</span><br><span class="line"><span class="built_in">sudo</span> tcpdump -nn -r /tmp/dns.pcap | grep <span class="string">&#x27;&lt;your-domain&gt;&#x27;</span> | <span class="built_in">wc</span> -l</span><br></pre></td></tr></table></figure>
+
+<p>把这个数字除以 30 得到每秒查询频次。如果查询频次 &lt;&lt; 1&#x2F;TTL，说明 TTL 比预期大；如果 ≈ 业务每秒解析次数，说明缓存几乎不命中。</p>
+<hr>
+<h2 id="7-附录"><a href="#7-附录" class="headerlink" title="7. 附录"></a>7. 附录</h2><h3 id="7-1-实验脚本与原始日志"><a href="#7-1-实验脚本与原始日志" class="headerlink" title="7.1 实验脚本与原始日志"></a>7.1 实验脚本与原始日志</h3><ul>
+<li>实验目录：<code>~/q/tmp/jvm-dns-ttl-log4j-test/</code>（本地）&#x2F; <code>/root/jvm-dns-ttl-log4j-test/</code>（测试机 172.30.65.103）</li>
+<li>主程序：<code>TtlProbe.java</code></li>
+<li>跑 S1~S9：<code>bash run-experiment.sh</code></li>
+<li>跑 S10&#x2F;S11：<code>bash run-jsec-experiment.sh</code>（自动备份&#x2F;还原 java.security）</li>
+<li>原始 pcap + log：<code>results/</code></li>
+</ul>
+<h3 id="7-2-历史背景：为什么-JVM-有”两个名字”"><a href="#7-2-历史背景：为什么-JVM-有”两个名字”" class="headerlink" title="7.2 历史背景：为什么 JVM 有”两个名字”"></a>7.2 历史背景：为什么 JVM 有”两个名字”</h3><ul>
+<li><strong>JDK 1.4 之前</strong>：只有 <code>sun.net.inetaddr.ttl</code>，Sun 私有 system property</li>
+<li><strong>JDK 1.4（2002 年）</strong>：把 DNS 缓存策略正式化到 Security property 标准里，引入 <code>networkaddress.cache.ttl</code> 作为官方名</li>
+<li><strong>此后至今</strong>：旧名 <code>sun.net.inetaddr.ttl</code> 没废弃，作为 fallback 保留——保兼容</li>
+</ul>
+<p>设计层面的内在矛盾：<strong>官方名是 Security property，但 JVM 最方便的设置方式（<code>-D</code>）只能设 System property</strong>。绝大多数业务方踩坑，根源就是直觉地把这两者拼成 <code>-Dnetworkaddress.cache.ttl=N</code>，然后悄悄失效。</p>
+<h3 id="7-3-相关资源"><a href="#7-3-相关资源" class="headerlink" title="7.3 相关资源"></a>7.3 相关资源</h3><ul>
+<li>Java 官方文档（Networking Properties）：<br><a target="_blank" rel="noopener" href="https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/net/doc-files/net-properties.html">https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/net/doc-files/net-properties.html</a></li>
+<li>OpenJDK 源码 InetAddressCachePolicy.java：<br><a target="_blank" rel="noopener" href="https://github.com/openjdk/jdk17u/blob/master/src/java.base/share/classes/sun/net/InetAddressCachePolicy.java">https://github.com/openjdk/jdk17u/blob/master/src/java.base/share/classes/sun/net/InetAddressCachePolicy.java</a></li>
+<li>个人验证 demo（带 log4j2 的 DNS 解析重现）：<br><a target="_blank" rel="noopener" href="https://github.com/plantegg/DnsDemo">https://github.com/plantegg/DnsDemo</a></li>
+</ul>
+<h3 id="7-4-验证环境"><a href="#7-4-验证环境" class="headerlink" title="7.4 验证环境"></a>7.4 验证环境</h3><ul>
+<li>OS：Rocky Linux 8.10</li>
+<li>JDK：OpenJDK 17.0.19（Red_Hat-17.0.19.0.10-1）</li>
+<li>log4j2：2.20.0</li>
+<li>测试域名：3 条 A 记录的内网域名</li>
+<li>验证日期：2026-05-25</li>
+</ul>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/tags/DNS/" rel="tag"># DNS</a>
+              <a href="/tags/Java/" rel="tag"># Java</a>
+              <a href="/tags/TTL/" rel="tag"># TTL</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/05/26/MySQL_PreparedStatement_Performance_Report_CN/" rel="prev" title="MySQL PreparedStatement 性能问题重现报告">
+                  <i class="fa fa-angle-left"></i> MySQL PreparedStatement 性能问题重现报告
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/06/12/%E4%BA%91%E8%AE%A1%E7%AE%97%E6%9E%81%E8%87%B4%E5%BC%B9%E6%80%A7%E7%9A%84%E9%AA%97%E5%B1%80/" rel="next" title="云计算极致弹性的骗局">
+                  云计算极致弹性的骗局 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">twitter @plantegg</span>
+  </div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/muse/" rel="noopener" target="_blank">NexT.Muse</a> 强力驱动
+  </div>
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+</body>
+</html>
